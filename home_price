@@ -1,0 +1,89 @@
+import pandas as pd
+import numpy as np
+from sklearn.model_selection import train_test_split, ShuffleSplit, GridSearchCV
+from sklearn.linear_model import LinearRegression, Lasso
+from sklearn.tree import DecisionTreeRegressor
+
+# ==========================
+# 1️⃣ Load and clean dataset
+# ==========================
+df1 = pd.read_csv("D:\\mldatasets\\Chennaihouseingsale.csv")
+df2 = df1[['AREA', 'INT_SQFT', 'N_BEDROOM', 'N_BATHROOM', 'N_ROOM', 'PARK_FACIL', 'SALES_PRICE']]
+df3 = df2.dropna()
+df3['N_BEDROOM'] = df3['N_BEDROOM'].astype(int)
+df3['N_BATHROOM'] = df3['N_BATHROOM'].astype(int)
+df3['PARK_FACIL'] = df3['PARK_FACIL'].map({'Yes':1, 'No':0})
+df3 = df3.dropna(subset=['PARK_FACIL'])
+df3['PARK_FACIL'] = df3['PARK_FACIL'].astype(int)
+
+# ==========================
+# 2️⃣ One-hot encode AREA
+# ==========================
+dummies = pd.get_dummies(df3.AREA, dtype=int)
+df4 = pd.concat([df3, dummies], axis=1)
+df5 = df4.drop('AREA', axis=1)
+
+# ==========================
+# 3️⃣ Features and target
+# ==========================
+x = df5.drop('SALES_PRICE', axis=1)
+y = df5['SALES_PRICE']
+
+# ==========================
+# 4️⃣ Find the best model using GridSearchCV
+# ==========================
+def find_best_model(x, y):
+    algos = {
+        'linear_regression': {
+            'model': LinearRegression(),
+            'params': {}
+        },
+        'lasso': {
+            'model': Lasso(),
+            'params': {'alpha':[1,2], 'selection':['random','cyclic']}
+        },
+        'decision_tree': {
+            'model': DecisionTreeRegressor(),
+            'params': {'criterion':['squared_error','friedman_mse'], 'splitter':['best','random']}
+        }
+    }
+    
+    cv = ShuffleSplit(n_splits=5, test_size=0.2, random_state=0)
+    best_model = None
+    best_score = -np.inf
+    
+    for algo_name, config in algos.items():
+        gs = GridSearchCV(config['model'], config['params'], cv=cv, return_train_score=False)
+        gs.fit(x, y)
+        if gs.best_score_ > best_score:
+            best_score = gs.best_score_
+            best_model = gs.best_estimator_
+    
+    return best_model, best_score
+
+best_model, best_score = find_best_model(x, y)
+print("Best Model:", best_model)
+print("Best R^2 Score:", best_score)
+
+# ==========================
+# 5️⃣ Prediction function
+# ==========================
+def predict_price(model, x, area, int_sqft, n_bedroom, n_bathroom, n_room, park_facil):
+    input_data = np.zeros(len(x.columns))
+    input_data[0] = int_sqft
+    input_data[1] = n_bedroom
+    input_data[2] = n_bathroom
+    input_data[3] = n_room
+    input_data[4] = park_facil
+    
+    if area in x.columns:
+        loc_index = np.where(x.columns == area)[0][0]
+        input_data[loc_index] = 1
+    
+    return model.predict([input_data])[0]
+
+# ==========================
+# 6️⃣ Predict using the best model
+# ==========================
+price = predict_price(best_model, x, "Velachery", 1500, 3, 2, 5, 1)
+print("Predicted Price:", price)
